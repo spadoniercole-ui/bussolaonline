@@ -5687,7 +5687,7 @@ window.Comanda = (function () {
 // La versione di QUESTA copia dell'app, cotta dentro la pagina dal build. Serve a confrontarla
 // con quella del server: se non coincidono, il telefono si e' tenuto una copia vecchia e la
 // guida lo dice. (Fuori dal build resta il segnaposto, e il confronto non si fa.)
-const VERSIONE_APP = '6.94.0';
+const VERSIONE_APP = '6.95.0';
 /* Bussola Residence \u2014 front-end utente.
    Legge i dati dalle API del server; se il server non \xE8 raggiungibile
    (es. file aperto da solo per anteprima) usa i dati incorporati SEED. */
@@ -16386,7 +16386,9 @@ VIEWS.tornei = async () => {
       \${am.turni.map(x => \`<div style="margin-bottom:8px">
         <div class="muted" style="font-size:.8rem;margin-bottom:3px">Turno \${x.turno}</div>
         \${x.partite.map(p => partitaAm(p, false)).join('')}
-        \${puoSegnare() && x.partite.every(p => p.punti_a === null || p.punti_a === undefined) ? (() => {
+        \${/* IL TASTO C'E' ANCHE DOPO IL RISULTATO: se in campo due si sono scambiati, va
+              corretto. Si chiede conferma al salvataggio, non si nasconde il tasto. */
+          puoSegnare() ? (() => {
           /* RICOMPORRE LE COPPIE di un turno: il sorteggio va bene quasi sempre, ma chi organizza
              sa cose che il computer non sa. Si tocca un nome per volta, in ordine: i primi due
              fanno la prima coppia, gli altri due la seconda, e cosi' via per ogni campo. */
@@ -16395,32 +16397,43 @@ VIEWS.tornei = async () => {
           if (!rc) return \`<button class="btn ghost sm" data-ricapri="\${x.turno}" style="margin:2px 0 8px">Rifai le coppie di questo turno</button>\`;
           const scelti = rc.ordine;
           const quanti = dentro.length;
+          /* I CAMPI DEL TURNO, ognuno con la sua forma e il suo nome. Prima si divideva sempre
+             per quattro e si scriveva \xABCampo 1\xBB: un singolo non ci stava, e il nome vero del
+             campo \u2014 quello che la gente legge \u2014 spariva proprio qui. */
+          const campiTurno = x.partite.slice().sort((a, b) => a.campo - b.campo)
+            .map(p => ({ numero: p.campo, nome: p.campo_nome || ('Campo ' + p.campo), serve: p.a2_nome ? 4 : 2 }));
+          // I tocchi riempiono il primo campo, poi il secondo, e cosi' via.
+          let da = 0;
+          const riempiti = campiTurno.map(c => { const q = scelti.slice(da, da + c.serve); da += c.serve; return { ...c, q }; });
+          const completi = riempiti.filter(c => c.q.length === c.serve);
+          const nome = (id) => esc((dentro.find(d => d[0] === id) || [])[1] || '');
+          const tutti = scelti.length === quanti;
           return \`<div class="box chiama" style="padding:9px 11px;margin:2px 0 8px">
             <b>Chi sta con chi, nel turno \${x.turno}</b>
-            <div class="muted" style="font-size:.82rem;margin:3px 0 7px">Tocca i nomi in ordine: i primi due sono una coppia, i due dopo sono chi affrontano. Poi i quattro del campo successivo.</div>
+            <div class="muted" style="font-size:.82rem;margin:3px 0 7px">Tocca i nomi in ordine: prima il \${esc(campiTurno[0].nome)}, poi gli altri. Se ti basta sistemarne uno, tocca solo quello e lascia che gli altri si risorteggino.</div>
             <div class="row" style="gap:6px;flex-wrap:wrap">
-              \${dentro.map(([id, nome]) => {
+              \${dentro.map(([id, nm]) => {
                 const pos = scelti.indexOf(id);
-                return \`<button class="btn \${pos >= 0 ? 'gold' : 'ghost'} sm" data-ricsel="\${x.turno}|\${id}">\${pos >= 0 ? \`\${pos + 1}. \` : ''}\${esc(nome)}</button>\`;
+                return \`<button class="btn \${pos >= 0 ? 'gold' : 'ghost'} sm" data-ricsel="\${x.turno}|\${id}">\${pos >= 0 ? \`\${pos + 1}. \` : ''}\${esc(nm)}</button>\`;
               }).join('')}
             </div>
-            \${scelti.length ? \`<div class="muted" style="font-size:.82rem;margin-top:7px">\${
-              Array.from({ length: Math.ceil(scelti.length / 4) }, (_, k) => scelti.slice(k * 4, k * 4 + 4))
-                .map(q => q.length === 4
-                  ? \`Campo \${Math.floor(scelti.indexOf(q[0]) / 4) + 1}: <b>\${esc(dentro.find(d => d[0] === q[0])[1])}</b> e <b>\${esc(dentro.find(d => d[0] === q[1])[1])}</b> contro <b>\${esc(dentro.find(d => d[0] === q[2])[1])}</b> e <b>\${esc(dentro.find(d => d[0] === q[3])[1])}</b>\`
-                  : \`<span class="muted">ne mancano \${4 - q.length}</span>\`).join('<br>')
-            }</div>\` : ''}
-            <div class="row" style="gap:6px;margin-top:8px">
-              \${scelti.length === quanti ? \`<button class="btn gold sm" data-ricsalva="\${x.turno}">Salva le coppie</button>\` : ''}
+            \${scelti.length ? \`<div class="muted" style="font-size:.82rem;margin-top:7px">\${riempiti.filter(c => c.q.length).map(c =>
+              c.q.length < c.serve ? \`\${esc(c.nome)}: <span class="muted">ne mancano \${c.serve - c.q.length}</span>\`
+              : c.serve === 2 ? \`\${esc(c.nome)}: <b>\${nome(c.q[0])}</b> contro <b>\${nome(c.q[1])}</b> <i>(singolo)</i>\`
+              : \`\${esc(c.nome)}: <b>\${nome(c.q[0])}</b> e <b>\${nome(c.q[1])}</b> contro <b>\${nome(c.q[2])}</b> e <b>\${nome(c.q[3])}</b>\`
+            ).join('<br>')}</div>\` : ''}
+            <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+              \${tutti ? \`<button class="btn gold sm" data-ricsalva="\${x.turno}">Salva le coppie</button>\` : ''}
+              \${!tutti && completi.length ? \`<button class="btn gold sm" data-ricfissi="\${x.turno}">Tieni \${completi.length === 1 ? esc(completi[0].nome) : 'questi campi'} e risorteggia gli altri</button>\` : ''}
               <button class="btn ghost sm" data-ricazzera="\${x.turno}">Ricomincia</button>
               <button class="btn ghost sm" id="ric_no">Lascia stare</button>
             </div>
           </div>\`;
         })() : ''}
       </div>\`).join('')}
-      \${giornataIntatta(gAperta) && puoSegnare() && inCampo.length ? \`<div class="box" style="margin-top:10px;padding:9px 11px">
+      \${gAperta && puoSegnare() && inCampo.length ? \`<div class="box" style="margin-top:10px;padding:9px 11px">
         <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <b style="font-size:.92rem">Manca qualcuno?</b>
+          <b style="font-size:.92rem">\${giornataIntatta(gAperta) ? 'Manca qualcuno?' : '\xC8 entrato qualcun altro in corsa?'}</b>
           \${sost ? '<button class="btn ghost sm" id="so_no">Lascia stare</button>' : '<button class="btn ghost sm" id="so_apri">Sostituisci un giocatore</button>'}
         </div>
         \${sost ? \`<div class="muted" style="font-size:.82rem;margin:5px 0 7px">Chi esce e chi entra al suo posto. La giornata resta com'\xE8: cambia solo il nome, in tutti i turni.</div>
@@ -17405,14 +17418,47 @@ VIEWS.tornei = async () => {
     r.ordine = r.ordine.includes(n) ? r.ordine.filter(x => x !== n) : [...r.ordine, n];
     show('tornei');
   });
+  /* LA FORMA DEL TURNO, letta dallo stato: quanti posti ha ogni campo. Serve a dividere i
+     tocchi campo per campo \u2014 un doppio ne prende quattro, un singolo due. Dividere sempre per
+     quattro, com'era, metteva i giocatori del singolo in un doppio che non esisteva. */
+  const formaTurno = (turno) => {
+    const st2 = window.__amStato;
+    const g2 = st2 && st2.giornate ? st2.giornate.find(x => x.id === window.__amGiornataAperta) : null;
+    const ps = g2 ? (g2.partite_turni || []).filter(p => p.giornata === turno).sort((a, b) => a.campo - b.campo) : [];
+    return ps.map(p => ({ numero: p.campo, serve: p.a2_nome ? 4 : 2 }));
+  };
+  const dividi = (ordine, forma) => {
+    let da = 0;
+    return forma.map(c => { const q = ordine.slice(da, da + c.serve); da += c.serve; return { ...c, q }; });
+  };
+
   document.querySelectorAll('[data-ricsalva]').forEach(b => b.onclick = async () => {
     const r = window.__amRic;
     const gid = window.__amGiornataAperta;
     if (!r || !gid) return;
-    const coppie = [];
-    for (let i = 0; i < r.ordine.length; i += 4) coppie.push(r.ordine.slice(i, i + 4));
+    const coppie = dividi(r.ordine, formaTurno(r.turno)).map(c => c.q);
     try {
-      const out = await api('/tornei/' + apertoId + '/giornate/' + gid + '/turno/' + r.turno, { method: 'PUT', body: JSON.stringify({ coppie }) });
+      const out = await conConferma('/tornei/' + apertoId + '/giornate/' + gid + '/turno/' + r.turno, { coppie });
+      if (!out) return;
+      window.__amRic = null;
+      alert(out.incontri.join('\\n'));
+      show('tornei');
+    } catch (e) { alert(e.message); }
+  });
+
+  /* TIENI QUESTI CAMPI E RISORTEGGIA GLI ALTRI: si mandano solo i campi completati, il server
+     rimescola chi resta negli altri. E' il gesto per quando il sorteggio ha fatto bene tranne
+     su un campo. */
+  document.querySelectorAll('[data-ricfissi]').forEach(b => b.onclick = async () => {
+    const r = window.__amRic;
+    const gid = window.__amGiornataAperta;
+    if (!r || !gid) return;
+    const fissi = {};
+    for (const c of dividi(r.ordine, formaTurno(r.turno))) if (c.q.length === c.serve) fissi[c.numero] = c.q;
+    if (!Object.keys(fissi).length) return;
+    try {
+      const out = await conConferma('/tornei/' + apertoId + '/giornate/' + gid + '/turno/' + r.turno, { fissi });
+      if (!out) return;
       window.__amRic = null;
       alert(out.incontri.join('\\n'));
       show('tornei');
@@ -17427,7 +17473,8 @@ VIEWS.tornei = async () => {
     try {
       const gid = window.__amGiornataAperta;
       if (!gid) { alert('Non c\\'\xE8 nessuna giornata aperta.'); return; }
-      const r = await api('/tornei/' + apertoId + '/giornate/' + gid + '/giocatore', { method: 'PUT', body: JSON.stringify({ esce: Number(esce), entra: Number(entra) }) });
+      const r = await conConferma('/tornei/' + apertoId + '/giornate/' + gid + '/giocatore', { esce: Number(esce), entra: Number(entra) });
+      if (!r) return;
       window.__amSost = null;
       alert(\`\${r.entra} prende il posto di \${r.esce} in \${r.partite} \${r.partite === 1 ? 'partita' : 'partite'}.\`);
       show('tornei');
@@ -19360,6 +19407,22 @@ function anteprimaCoppie(scelti, nomiCampi) {
   return out.join('<br>');
 }
 
+/* UNA CORREZIONE DOPO IL RISULTATO chiede conferma e poi riprova. Il server risponde
+   \`serve_conferma\` quando la modifica sposterebbe dei punti: la domanda la fa qui chi ha
+   premuto, che e' l'unico a sapere se in campo e' andata davvero cosi'. */
+async function conConferma(percorso, corpo) {
+  try {
+    return await api(percorso, { method: 'PUT', body: JSON.stringify(corpo) });
+  } catch (e) {
+    /* \`api\` copia i campi della risposta direttamente sull'errore \u2014 non sotto \`dati\`. Leggerli
+       da \`e.dati\` avrebbe fatto passare ogni rifiuto come un errore vero, e la conferma non
+       sarebbe mai stata chiesta. */
+    if (!e.serve_conferma) throw e;
+    if (!confirm(e.message)) return null;
+    return await api(percorso, { method: 'PUT', body: JSON.stringify({ ...corpo, correzione: true }) });
+  }
+}
+
 function puoGestireTornei() {
   return !!(ME && (ME.gestore || ME.ruolo === 'manager' || (ME.caps || []).some(c => ['tornei', 'campi', 'tennis'].includes(c))));
 }
@@ -20386,7 +20449,7 @@ var ICON_180 = "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAAAIGNIUk0AAHomAACA
 init_authuser();
 
 // server/version.js
-var VERSION = true ? "6.94.0" : "dev";
+var VERSION = true ? "6.95.0" : "dev";
 
 // server/pwa.js
 var png192 = Buffer.from(ICON_192, "base64");
@@ -28684,29 +28747,64 @@ adminRouter.put("/tornei/:id/giornate/:gid/turno/:turno", requireCapTorneo, asyn
   if (!g) return res.status(404).json({ error: "Giornata non trovata" });
   const partite = await db.prepare("SELECT * FROM tornei_ko_partite WHERE giornata_id=? AND turno=0 AND giornata=? ORDER BY campo").all(gid, turno);
   if (!partite.length) return res.status(404).json({ error: `Il turno ${turno} non esiste in questa giornata.` });
-  if (partite.some((p) => p.punti_a !== null && p.punti_a !== void 0)) return res.status(409).json({
+  const giaGiocato = partite.some((p) => p.punti_a !== null && p.punti_a !== void 0);
+  if (giaGiocato && req.body?.correzione !== true) return res.status(409).json({
     stato: true,
     gia_giocato: true,
-    error: `Il turno ${turno} e\u0300 gia\u0300 stato giocato: le coppie si cambiano prima del risultato.`
+    serve_conferma: true,
+    error: `Il turno ${turno} e\u0300 gia\u0300 stato giocato. Cambiando le coppie i punti vanno a chi hai indicato: conferma che e\u0300 andata cosi\u0300 in campo.`
   });
-  const righe = Array.isArray(req.body?.coppie) ? req.body.coppie : null;
-  if (!righe || righe.length !== partite.length) return res.status(400).json({
-    error: `Servono ${partite.length} ${partite.length === 1 ? "incontro" : "incontri"} per questo turno.`
-  });
-  const ids = righe.flat().map(Number);
-  if (ids.some((x) => !Number.isInteger(x) || x <= 0)) return res.status(400).json({ error: "Ogni incontro vuole quattro giocatori." });
-  if (new Set(ids).size !== ids.length) return res.status(409).json({ error: "Qualcuno compare due volte: in un turno si gioca una partita sola." });
+  const singolo = partite.map((p) => p.a2_iscritto === null || p.a2_iscritto === void 0);
+  const serveNelCampo = (k) => singolo[k] ? 2 : 4;
+  const pulisci = (riga) => (Array.isArray(riga) ? riga : []).filter((x) => x !== null && x !== void 0 && x !== "").map(Number);
   const prima = new Set(partite.flatMap((p) => [p.a_iscritto, p.a2_iscritto, p.b_iscritto, p.b2_iscritto]).filter(Boolean).map(Number));
+  let righe;
+  if (req.body?.fissi && typeof req.body.fissi === "object") {
+    const fissi = {};
+    for (const [campo, riga] of Object.entries(req.body.fissi)) {
+      const k = Number(campo) - 1;
+      if (!Number.isInteger(k) || k < 0 || k >= partite.length) return res.status(400).json({ error: `Il campo ${campo} non c'e\u0300 in questo turno.` });
+      const r = pulisci(riga);
+      if (r.length !== serveNelCampo(k)) return res.status(400).json({
+        error: `Sul campo ${campo} si gioca ${singolo[k] ? "un singolo: servono due giocatori" : "un doppio: servono quattro giocatori"}, ne hai indicati ${r.length}.`
+      });
+      fissi[k] = r;
+    }
+    if (!Object.keys(fissi).length) return res.status(400).json({ error: "Indica almeno un campo da tenere." });
+    const usati = Object.values(fissi).flat();
+    if (usati.some((x) => !prima.has(x))) return res.status(409).json({
+      error: "Nei campi da tenere c'e\u0300 qualcuno che non gioca questo turno. Per cambiare una persona usa la sostituzione."
+    });
+    if (new Set(usati).size !== usati.length) return res.status(409).json({ error: "Qualcuno compare due volte: in un turno si gioca una partita sola." });
+    const resto = mescola([...prima].filter((x) => !usati.includes(x)));
+    righe = partite.map((_, k) => fissi[k] || resto.splice(0, serveNelCampo(k)));
+  } else {
+    righe = Array.isArray(req.body?.coppie) ? req.body.coppie.map(pulisci) : null;
+    if (!righe || righe.length !== partite.length) return res.status(400).json({
+      error: `Servono ${partite.length} ${partite.length === 1 ? "incontro" : "incontri"} per questo turno.`
+    });
+    for (let k = 0; k < righe.length; k++) {
+      if (righe[k].length !== serveNelCampo(k)) return res.status(400).json({
+        error: `Sul campo ${k + 1} si gioca ${singolo[k] ? "un singolo: servono due giocatori" : "un doppio: servono quattro giocatori"}.`
+      });
+    }
+  }
+  const ids = righe.flat();
+  if (ids.some((x) => !Number.isInteger(x) || x <= 0)) return res.status(400).json({ error: "Ogni incontro vuole i suoi giocatori." });
+  if (new Set(ids).size !== ids.length) return res.status(409).json({ error: "Qualcuno compare due volte: in un turno si gioca una partita sola." });
   if (ids.length !== prima.size || ids.some((x) => !prima.has(x))) return res.status(409).json({
     error: "Devono essere gli stessi giocatori del turno, in ordine diverso. Per cambiare una persona usa la sostituzione."
   });
+  righe = righe.map((r, k) => singolo[k] ? [r[0], null, r[1], null] : r);
   const nomi = new Map((await db.prepare(`SELECT id, nome FROM tornei_ko_iscritti WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids)).map((x) => [x.id, x.nome]));
+  const num = (x) => x === null || x === void 0 ? null : Number(x);
   for (let i = 0; i < partite.length; i++) {
-    const [a1, a2, b1, b2] = righe[i].map(Number);
-    await db.prepare("UPDATE tornei_ko_partite SET a_iscritto=?, a_nome=?, a2_iscritto=?, a2_nome=?, b_iscritto=?, b_nome=?, b2_iscritto=?, b2_nome=? WHERE id=?").run(a1, nomi.get(a1), a2, nomi.get(a2), b1, nomi.get(b1), b2, nomi.get(b2), partite[i].id);
+    const [a1, a2, b1, b2] = righe[i].map(num);
+    await db.prepare("UPDATE tornei_ko_partite SET a_iscritto=?, a_nome=?, a2_iscritto=?, a2_nome=?, b_iscritto=?, b_nome=?, b2_iscritto=?, b2_nome=? WHERE id=?").run(a1, nomi.get(a1), a2, a2 === null ? null : nomi.get(a2), b1, nomi.get(b1), b2, b2 === null ? null : nomi.get(b2), partite[i].id);
   }
   await registra({
-    fatto: "turno_ricomposto",
+    // Una correzione dopo il risultato si scrive con un nome suo: e' quella che sposta punti.
+    fatto: giaGiocato ? "turno_corretto_dopo_risultato" : "turno_ricomposto",
     servizio: "tornei",
     riferimento: tid,
     autore: req.adminUser.username,
@@ -28718,7 +28816,8 @@ adminRouter.put("/tornei/:id/giornate/:gid/turno/:turno", requireCapTorneo, asyn
   res.json({
     ok: true,
     turno,
-    incontri: righe.map(([a1, a2, b1, b2]) => `${nomi.get(Number(a1))} e ${nomi.get(Number(a2))} contro ${nomi.get(Number(b1))} e ${nomi.get(Number(b2))}`)
+    // Un singolo si racconta come un singolo, non come «Tizio e null contro Caio e null».
+    incontri: righe.map(([a1, a2, b1, b2]) => a2 === null || a2 === void 0 ? `${nomi.get(Number(a1))} contro ${nomi.get(Number(b1))} (singolo)` : `${nomi.get(Number(a1))} e ${nomi.get(Number(a2))} contro ${nomi.get(Number(b1))} e ${nomi.get(Number(b2))}`)
   });
 });
 adminRouter.put("/tornei/:id/giornate/:gid/giocatore", requireCapTorneo, async (req, res) => {
@@ -28729,10 +28828,11 @@ adminRouter.put("/tornei/:id/giornate/:gid/giocatore", requireCapTorneo, async (
   const g = await db.prepare("SELECT * FROM tornei_giornate WHERE id=? AND torneo_id=?").get(gid, tid);
   if (!g) return res.status(404).json({ error: "Giornata non trovata" });
   const giocate = await db.prepare("SELECT COUNT(*) n FROM tornei_ko_partite WHERE giornata_id=? AND punti_a IS NOT NULL").get(gid);
-  if (Number(giocate.n) > 0) return res.status(409).json({
+  if (Number(giocate.n) > 0 && req.body?.correzione !== true) return res.status(409).json({
     stato: true,
     gia_iniziata: true,
-    error: `Questa giornata e\u0300 gia\u0300 cominciata: ${giocate.n} ${Number(giocate.n) === 1 ? "partita segnata" : "partite segnate"}. I giocatori si cambiano prima del primo risultato.`
+    serve_conferma: true,
+    error: `Questa giornata e\u0300 gia\u0300 cominciata: ${giocate.n} ${Number(giocate.n) === 1 ? "partita segnata" : "partite segnate"}. Sostituendo, i punti di quelle partite vanno a chi entra: conferma che e\u0300 andata cosi\u0300 in campo.`
   });
   const esce = id(req.body?.esce), entra = id(req.body?.entra);
   if (!esce || !entra) return res.status(400).json({ error: "Servono chi esce e chi entra." });
@@ -28747,7 +28847,7 @@ adminRouter.put("/tornei/:id/giornate/:gid/giocatore", requireCapTorneo, async (
     await db.prepare(`UPDATE tornei_ko_partite SET ${id2}=?, ${nome}=? WHERE giornata_id=? AND ${id2}=?`).run(entra, chiEntra.nome, gid, esce);
   }
   await registra({
-    fatto: "giornata_sostituzione",
+    fatto: Number(giocate.n) > 0 ? "sostituzione_dopo_risultato" : "giornata_sostituzione",
     servizio: "tornei",
     riferimento: tid,
     autore: req.adminUser.username,
@@ -28791,10 +28891,16 @@ adminRouter.put("/tornei/:id/giornate/:gid", requireCapTorneo, async (req, res) 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(quando)) return res.status(409).json({ serve_data: true, error: "Serve la data della giornata." });
   await db.prepare("DELETE FROM tornei_ko_partite WHERE giornata_id=?").run(gid);
   await db.prepare("DELETE FROM tornei_giornate WHERE id=?").run(gid);
-  const r = await creaGiornata_americana(tid, quando, scelti);
+  const r = await creaGiornata_americana(
+    tid,
+    quando,
+    scelti,
+    req.body?.campi ?? g.campi,
+    req.body?.campi_nomi ?? g.campi_nomi
+  );
   if (!r.ok) {
     await db.prepare("INSERT INTO tornei_giornate (id,torneo_id,data,numero,stato,creata_at) VALUES (?,?,?,?,?,?)").run(g.id, g.torneo_id, g.data, g.numero, g.stato, g.creata_at);
-    const rifatta = await creaGiornata_americana(tid, g.data, vecchi.map((x) => x.id));
+    const rifatta = await creaGiornata_americana(tid, g.data, vecchi.map((x) => x.id), g.campi, g.campi_nomi);
     return res.status(409).json({ ...r, ripristinata: !!rifatta.ok });
   }
   await registra({
@@ -33217,7 +33323,7 @@ if (import.meta.url === `file://${process.argv[1]}` && /(^|\/)seed\.js$/.test(St
 var FRONTEND = frontend_default.replace("</head>", pwaHead("socio") + "\n</head>");
 var ADMIN = admin_default.replace("</head>", pwaHead("admin") + "\n</head>");
 var CHIOSCO = chiosco_default.replace("</head>", pwaHead("chiosco") + "\n</head>");
-var BUILD = true ? "2026-09-20 12:37" : "online";
+var BUILD = true ? "2026-09-22 10:31" : "online";
 var MAJOR = Number(process.versions.node.split(".")[0]);
 if (Number.isNaN(MAJOR) || MAJOR < 22) {
   console.error("\n  Serve Node.js 22 o superiore. Versione attuale: " + process.version + "\n  Scarica Node 22 LTS da https://nodejs.org\n");
